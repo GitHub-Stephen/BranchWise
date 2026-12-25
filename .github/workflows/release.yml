@@ -1,0 +1,108 @@
+name: Release BranchWise
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            bundle: nsis
+            asset: windows-x64
+            path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          - runner: macos-15
+            bundle: dmg
+            asset: macos-arm64
+            path: src-tauri/target/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.11.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Check release version
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          const read = path => JSON.parse(readFileSync(path, 'utf8'))
+          const version = read('src-tauri/tauri.conf.json').version
+          const metadata = execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1',
+            '--manifest-path', 'src-tauri/Cargo.toml'], { encoding: 'utf8' })
+          if (read('package.json').version !== version || JSON.parse(metadata).packages[0].version !== version) {
+            throw new Error('Package versions must match ' + version)
+          }
+          if (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF_NAME !== 'v' + version) {
+            throw new Error('Expected tag v' + version)
+          }
+          JS
+      - run: pnpm install --frozen-lockfile
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: pnpm tauri build --ci --bundles ${{ matrix.bundle }} -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish both installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          shopt -s nullglob
+          files=(packages/*.dmg packages/*-setup.exe)
+          if [[ ${#files[@]} != 2 || "${files[0]}" != *.dmg || "${files[1]}" != *-setup.exe ]]; then
+            echo 'Expected one macOS DMG and one Windows installer' >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Empty installer: $file" >&2
+              exit 1
+            fi
+          done
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo "Release $tag is already published"
+              exit 0
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "BranchWise $tag" \
+              --notes 'Windows 10/11 x64 请下载 .exe，macOS Apple Silicon 请下载 .dmg。请安装 Git 和本机 Codex。Windows 需要 WebView2。Windows 包未签名，macOS 包使用本地签名，未经 Apple 公证。'
+          fi
+          gh release upload "$tag" "${files[@]}" --clobber
+          gh release edit "$tag" --draft=false
