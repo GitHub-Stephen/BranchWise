@@ -13,21 +13,21 @@ import {
 } from 'lucide-react'
 import { Button } from './components/ui/button'
 import { Detail } from './Detail'
+import { UpdateNotice } from './UpdateNotice'
 import {
   age,
   clock,
   filters,
-  matches,
+  listRows,
   useWorkbench,
   type Filter,
-  type Project,
-  type Row,
+  type ListRow,
 } from './workbench'
 
 import { Badge } from './Badge'
 
 interface ListProps {
-  projects: Project[]
+  projects: { id: string; name: string; rows: ListRow[] }[]
   selected?: string
   sampledAt: number
   indexAvailable: boolean
@@ -47,12 +47,12 @@ function TreeList({ projects, selected, sampledAt, indexAvailable, onSelect }: L
             const session = row.sessions[0]
             const count = row.sessions.length
             return (
-              <div key={row.id} className="tree">
+              <div key={row.key} className="tree">
                 <button
                   type="button"
                   className="tree-row"
-                  aria-pressed={selected === row.id}
-                  onClick={() => onSelect(row.id)}
+                  aria-pressed={selected === row.key}
+                  onClick={() => onSelect(row.key)}
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate font-semibold" title={session?.name}>
@@ -95,14 +95,13 @@ export function App() {
   const project = projects.find((p) => p.id === projectId)
   const scope = project ? [project] : projects
   const mode = data?.indexAvailable === false ? 'all' : filter
-  const groups = scope
-    .map((p) => ({ ...p, rows: p.rows.filter((row) => matches(row, mode)) }))
+  const lists = scope.map((p) => ({ ...p, rows: listRows(p.rows) }))
+  const count = (key: Filter) => lists.reduce((sum, p) => sum + p.rows[key].length, 0)
+  const groups = lists
+    .map((p) => ({ ...p, rows: p.rows[mode] }))
     .filter((p) => p.rows.length)
-  const currentGroup = groups.find((p) => p.rows.some((r) => r.id === selected)) || groups[0]
-  const current: Row | undefined =
-    currentGroup?.rows.find((row) => row.id === selected) || currentGroup?.rows[0]
-  const count = (key: Filter) =>
-    scope.reduce((sum, p) => sum + p.rows.filter((r) => matches(r, key)).length, 0)
+  const currentGroup = groups.find((p) => p.rows.some((r) => r.key === selected)) || groups[0]
+  const current = currentGroup?.rows.find((row) => row.key === selected) || currentGroup?.rows[0]
   const warnings = [
     error && (data ? '上次快照已过期 · ' : '') + error,
     pickerError,
@@ -110,8 +109,8 @@ export function App() {
   ].filter(Boolean)
   useEffect(() => {
     if (!current) setShowDetail(false)
-    setSelected(current?.id ?? '')
-  }, [current?.id])
+    setSelected(current?.key ?? '')
+  }, [current?.key])
 
   function changeScope(id: string, next: Filter) {
     setProjectId(id)
@@ -150,6 +149,7 @@ export function App() {
           刷新
         </Button>
       </header>
+      <UpdateNotice />
       {warnings.length > 0 && (
         <div role="alert" className="warning">
           {warnings.join(' · ')}
@@ -204,7 +204,7 @@ export function App() {
           {data && current ? (
             <TreeList
               projects={groups}
-              selected={current.id}
+              selected={current.key}
               sampledAt={data.sampledAt}
               indexAvailable={data.indexAvailable}
               onSelect={(id) => {
@@ -233,7 +233,7 @@ export function App() {
         </section>
         {data && current ? (
           <Detail
-            key={current.id}
+            key={current.key}
             row={current}
             project={currentGroup.name}
             sampledAt={data.sampledAt}

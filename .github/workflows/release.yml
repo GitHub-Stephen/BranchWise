@@ -22,7 +22,7 @@ jobs:
             bundle: nsis
             asset: windows-x64
             path: src-tauri/target/release/bundle/nsis/*-setup.exe
-          - runner: macos-15
+          - runner: macos-latest
             bundle: dmg
             asset: macos-arm64
             path: src-tauri/target/release/bundle/dmg/*.dmg

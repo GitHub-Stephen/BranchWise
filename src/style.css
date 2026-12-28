@@ -134,6 +134,17 @@ time {
   font: 12px var(--mono);
   color: var(--sub);
 }
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--chosen);
+  color: var(--violet);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .warning,
 .notice {
   padding: 10px 14px;

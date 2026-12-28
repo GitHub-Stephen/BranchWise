@@ -42,11 +42,30 @@ export interface Change {
 
 export const filters = { recent: '最近工作', attention: '需关注', all: '全部工作树' }
 export type Filter = keyof typeof filters
-export function matches(row: Row, filter: Filter) {
-  const session = row.sessions[0]
-  if (filter === 'all') return true
-  if (!session?.recent) return false
-  return filter === 'recent' || session.status === 'quiet' || session.status === 'stopped'
+const priority = { stopped: 0, quiet: 1, live: 2, done: 3, unknown: 4 }
+
+// Keep row.id for Git commands even when several list items share a worktree.
+export interface ListRow extends Row {
+  key: string
+}
+
+export function listRows(rows: Row[]): Record<Filter, ListRow[]> {
+  const recent = rows
+    .flatMap((row) =>
+      row.sessions
+        .filter((s) => s.recent)
+        .map((session) => ({ ...row, key: session.id, sessions: [session] })),
+    )
+    .sort((a, b) => {
+      const left = a.sessions[0]
+      const right = b.sessions[0]
+      return priority[left.status] - priority[right.status] || right.at - left.at
+    })
+  return {
+    recent,
+    attention: recent.filter(({ sessions: [s] }) => s.status === 'quiet' || s.status === 'stopped'),
+    all: rows.map((row) => ({ ...row, key: row.id })),
+  }
 }
 
 const twoDigits = new Intl.DateTimeFormat('zh-CN', {

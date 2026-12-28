@@ -98,6 +98,15 @@ fn open(target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn open_releases() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        open("https://github.com/GitHub-Stephen/BranchWise/releases/latest")
+    })
+    .await
+    .map_err(|_| "打开下载页失败")?
+}
+
+#[tauri::command]
 async fn open_thread(app: AppHandle, thread_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let link = monitor(&app)?.link(&thread_id)?;
@@ -126,6 +135,7 @@ fn main() {
             workbench_snapshot,
             choose_project,
             git_changes,
+            open_releases,
             open_thread,
             open_worktree
         ])

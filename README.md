@@ -14,6 +14,8 @@ BranchWise（枝晓）是本地只读工作台，按项目和 Git 工作树查�
 
 使用本机 Codex 数据。默认目录为 macOS 的 `~/.codex` 或 Windows 的 `%USERPROFILE%\.codex`，可通过 `CODEX_HOME` 指定绝对路径。打开会话依赖系统注册的 `codex://` 协议。Windows 首版按原生 Git 和本地盘路径读取。Windows 包未签名，macOS 使用本地签名，未经 Apple 公证。
 
+从 v0.1.1 起，枝晓会在启动时及每隔 24 小时查询 GitHub 最新正式版。发现新版后点击“前往下载”打开官方发布页，或选择“稍后”。版本检查只请求公开发布信息，项目和会话数据保留在本机。
+
 ## 本地运行
 
 准备 Git、Rust、Node.js 24 和 pnpm 10。macOS 安装 Apple Command Line Tools。Windows 安装 Visual Studio C++ 桌面开发工具和 Windows SDK，使用 Rust MSVC x64 工具链。在仓库根目录执行
