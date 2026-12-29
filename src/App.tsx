@@ -67,10 +67,16 @@ function TreeList({ projects, selected, sampledAt, indexAvailable, onSelect }: L
                   </span>
                   <Badge status={session?.status ?? (indexAvailable ? 'idle' : 'unknown')} />
                   <span className="meta" title={row.branch ? row.id : undefined}>
-                    {row.branch ? <GitBranch /> : <FolderOpen />}
-                    <span className="truncate">
-                      {row.branch ? row.repo + ' / ' + row.branch : '项目会话 · 项目根目录'}
-                    </span>
+                    {row.repo === null ? (
+                      <><MessagesSquare />独立会话</>
+                    ) : (
+                      <>
+                        {row.branch ? <GitBranch /> : <FolderOpen />}
+                        <span className="truncate">
+                          {row.branch ? row.repo + ' / ' + row.branch : '项目会话 · 项目根目录'}
+                        </span>
+                      </>
+                    )}
                   </span>
                   <span className="age">{session ? age(session.at, sampledAt) : '—'}</span>
                 </button>
@@ -96,6 +102,13 @@ export function App() {
   const scope = project ? [project] : projects
   const mode = data?.indexAvailable === false ? 'all' : filter
   const lists = scope.map((p) => ({ ...p, rows: listRows(p.rows) }))
+  if (!project && data?.unassigned?.length) {
+    lists.unshift({
+      id: '',
+      name: '未归属项目',
+      rows: listRows([{ id: '', repo: null, branch: null, available: false, sessions: data.unassigned }]),
+    })
+  }
   const count = (key: Filter) => lists.reduce((sum, p) => sum + p.rows[key].length, 0)
   const groups = lists
     .map((p) => ({ ...p, rows: p.rows[mode] }))

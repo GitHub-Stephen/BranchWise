@@ -226,6 +226,77 @@ fn sqlite_catalog_discovers_new_projects_and_preserves_legacy_assignments() {
 }
 
 #[test]
+fn unassigned_sessions_follow_activity_and_move_into_added_projects() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = dunce::canonicalize(temp.path()).unwrap();
+    let cwd = home.join("independent");
+    let logs = home.join("sessions");
+    fs::create_dir(&cwd).unwrap();
+    fs::create_dir(&logs).unwrap();
+    fs::write(
+        home.join(".codex-global-state.json"),
+        json!({
+            "projectless-thread-ids":["b"],
+            "thread-project-assignments":{"d":{"projectKind":"remote","projectId":"external"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let db = Connection::open(home.join("state_5.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE threads (id TEXT,cwd TEXT,name TEXT,title TEXT,updated_at INTEGER,
+            rollout_path TEXT,archived INTEGER,source TEXT,thread_source TEXT,project_id TEXT);",
+    )
+    .unwrap();
+    let log = logs.join("a.jsonl");
+    db.execute(
+        "INSERT INTO threads VALUES
+        ('a',?1,'对话','',1,?2,0,'vscode','user',NULL),
+        ('b',?1,'独立','',unixepoch(),'missing',0,'cli','user',NULL),
+        ('c',?1,'历史','',1,'missing',0,'vscode','user',NULL),
+        ('d',?1,'远程','',unixepoch(),'missing',0,'vscode','user',NULL),
+        ('e',?1,'归档','',unixepoch(),'missing',1,'vscode','user',NULL)",
+        [cwd.to_str().unwrap(), log.to_str().unwrap()],
+    )
+    .unwrap();
+    let mut writer = fs::File::create(&log).unwrap();
+    let header = json!({"type":"session_meta","payload":{"id":"a"}});
+    writeln!(writer, "{header}\n{}", event("task_started", "old")).unwrap();
+    let mut monitor = Monitor::default();
+    let first = monitor.snapshot(&home);
+    assert!(first.projects.is_empty());
+    assert_eq!(first.unassigned.len(), 2);
+    assert!(first
+        .unassigned
+        .iter()
+        .any(|s| s.id == "a" && s.status == Status::Quiet));
+    assert_eq!(monitor.link("a").unwrap(), "codex://threads/a");
+    assert!(monitor.tree(cwd.to_str().unwrap()).is_err());
+    writeln!(writer, "{}", event("task_complete", "old")).unwrap();
+    assert_eq!(monitor.snapshot(&home).unassigned.len(), 1);
+    assert!(monitor.link("a").is_err());
+
+    let now: String = db
+        .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let started = json!({"type":"event_msg","timestamp":now,"payload":{"type":"task_started","turn_id":"new"}});
+    writeln!(writer, "{started}").unwrap();
+    let running = monitor.snapshot(&home);
+    assert!(running
+        .unassigned
+        .iter()
+        .any(|s| s.id == "a" && s.status == Status::Live));
+    monitor.add(cwd);
+    let moved = monitor.snapshot(&home);
+    assert_eq!(moved.unassigned.len(), 1);
+    assert_eq!(moved.unassigned[0].id, "b");
+    assert_eq!(moved.projects[0].rows[0].sessions.len(), 1);
+    assert_eq!(moved.projects[0].rows[0].sessions[0].id, "a");
+}
+
+#[test]
 #[ignore = "requires this repository to be a local Codex project with an existing session"]
 fn local_snapshot() {
     let home = codex_home().unwrap();
@@ -239,7 +310,11 @@ fn local_snapshot() {
         let start = std::time::Instant::now();
         let data = monitor.snapshot(&home);
         let rows: Vec<_> = data.projects.iter().flat_map(|p| &p.rows).collect();
-        let sessions: Vec<_> = rows.iter().flat_map(|r| &r.sessions).collect();
+        let sessions: Vec<_> = rows
+            .iter()
+            .flat_map(|r| &r.sessions)
+            .chain(&data.unassigned)
+            .collect();
         let known = sessions
             .iter()
             .filter(|s| s.status != Status::Unknown)

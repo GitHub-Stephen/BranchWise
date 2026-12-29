@@ -17,7 +17,7 @@ export interface Session {
 }
 export interface Row {
   id: string
-  repo: string
+  repo: string | null
   branch: string | null
   available: boolean
   sessions: Session[]
@@ -31,6 +31,7 @@ interface Snapshot {
   sampledAt: number
   warnings: string[]
   projects: Project[]
+  unassigned: Session[]
   indexAvailable: boolean
 }
 export interface Change {
@@ -64,7 +65,7 @@ export function listRows(rows: Row[]): Record<Filter, ListRow[]> {
   return {
     recent,
     attention: recent.filter(({ sessions: [s] }) => s.status === 'quiet' || s.status === 'stopped'),
-    all: rows.map((row) => ({ ...row, key: row.id })),
+    all: rows.filter((row) => row.repo !== null).map((row) => ({ ...row, key: row.id })),
   }
 }
 

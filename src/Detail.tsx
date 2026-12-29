@@ -217,16 +217,18 @@ export function Detail({ row, project, sampledAt, indexAvailable, onBack }: Deta
       <div className="meta">
         <Folder />
         {project}
-        {project !== row.repo && ' / ' + row.repo}
+        {row.repo && project !== row.repo && ' / ' + row.repo}
       </div>
       <div className="title-line">
         <h2>{session?.name || row.branch}</h2>
         <Badge status={session?.status ?? (indexAvailable ? 'idle' : 'unknown')} />
       </div>
-      <div className="meta" title={row.branch ? row.id : undefined}>
-        {row.branch ? <GitBranch /> : <FolderOpen />}
-        {row.branch || '项目根目录'}
-      </div>
+      {row.repo && (
+        <div className="meta" title={row.branch ? row.id : undefined}>
+          {row.branch ? <GitBranch /> : <FolderOpen />}
+          {row.branch || '项目根目录'}
+        </div>
+      )}
       {row.sessions.length > 1 && (
         <label className="picker mt-4">
           <MessagesSquare />

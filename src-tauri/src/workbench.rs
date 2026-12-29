@@ -15,6 +15,7 @@ use std::{
 pub struct Snapshot {
     pub sampled_at: i64,
     pub projects: Vec<Project>,
+    pub unassigned: Vec<Session>,
     pub warnings: Vec<String>,
     pub index_available: bool,
 }
@@ -266,11 +267,9 @@ impl Monitor {
             .unwrap_or_else(|_| home.join("sessions"));
         let index_available = index.is_ok();
         let mut active = HashSet::new();
+        let mut unassigned = Vec::new();
         if let Ok(threads) = index {
             for thread in threads {
-                if ws.projectless_thread_ids.contains(&thread.id) {
-                    continue;
-                }
                 let assignment = ws.thread_project_assignments.get(&thread.id);
                 if assignment.is_some_and(|a| a.project_kind != "local") {
                     continue;
@@ -285,17 +284,24 @@ impl Monitor {
                             .map(|a| a.project_id.as_str())
                             .filter(|id| ws.local_projects.contains_key(*id))
                     });
-                if let Some((i, j)) = locate(&projects, &cwd, assigned) {
-                    active.insert(thread.id.clone());
-                    let s = self.logs.session(&logs, thread, now);
-                    projects[i].rows[j].sessions.push(s);
+                let location = if ws.projectless_thread_ids.contains(&thread.id) {
+                    None
+                } else {
+                    locate(&projects, &cwd, assigned)
+                };
+                active.insert(thread.id.clone());
+                let session = self.logs.session(&logs, thread, now);
+                if let Some((i, j)) = location {
+                    projects[i].rows[j].sessions.push(session);
+                } else if session.recent {
+                    unassigned.push(session);
                 }
             }
             self.logs.retain(&active);
         } else {
             warnings.push("Codex 会话索引不可读，当前仅展示工作树".into());
         }
-        self.threads.clear();
+        self.threads = unassigned.iter().map(|s| s.id.clone()).collect();
         for p in &mut projects {
             p.rows
                 .retain(|row| row.branch.is_some() || !row.sessions.is_empty());
@@ -312,6 +318,7 @@ impl Monitor {
         Snapshot {
             sampled_at: now,
             projects,
+            unassigned,
             warnings,
             index_available,
         }
